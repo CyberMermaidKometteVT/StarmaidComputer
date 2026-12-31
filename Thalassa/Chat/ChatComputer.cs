@@ -57,10 +57,17 @@ namespace StarmaidIntegrationComputer.Thalassa.Chat
                 string responseMessage;
 
 
+                //Options by model:
+
+
+#pragma warning disable OPENAI001 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
                 ChatCompletionOptions options = new ChatCompletionOptions
                 {
-                    TopP = 0.02f
+                    // Must be "none" for most reasoning models while tools are attached; see ReasoningEffort docs.
+                    ReasoningEffortLevel = openAISettings.ReasoningEffort
+                    //TopP = 0.02f
                 };
+#pragma warning restore OPENAI001 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
 
                 if (isCommand)
                 {
@@ -96,7 +103,7 @@ namespace StarmaidIntegrationComputer.Thalassa.Chat
 
                 OutputAndExecuteChatbotToolCalls(completion.ToolCalls);
             }
-            catch (HttpRequestException ex)
+            catch (Exception ex)
             {
                 string failureMessage = $"Error responding, error: {ex.Message}";
                 logger.LogError(failureMessage);
