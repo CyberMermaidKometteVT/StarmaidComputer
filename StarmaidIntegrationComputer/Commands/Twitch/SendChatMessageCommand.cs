@@ -1,4 +1,5 @@
-﻿using System.Threading.Tasks;
+﻿using System.Threading;
+using System.Threading.Tasks;
 
 using Microsoft.Extensions.Logging;
 
@@ -16,16 +17,19 @@ namespace StarmaidIntegrationComputer.Commands.Twitch
     {
         private readonly StreamerProfileSettings ProfileSettings;
         public string ChatMessage { get; }
-        public SendChatMessageCommand(ILogger<CommandBase> logger, SpeechComputer speechComputer, TwitchSensitiveSettings twitchSensitiveSettings, LiveAuthorizationInfo liveAuthorizationInfo, TwitchAPI twitchApi, TwitchClient chatbot, StreamerProfileSettings profileSettings, string chatMessage)
+        public SendChatMessageCommand(ILogger<CommandBase> logger, ISpeechComputer speechComputer, TwitchSensitiveSettings twitchSensitiveSettings, LiveAuthorizationInfo liveAuthorizationInfo, TwitchAPI twitchApi, TwitchClient chatbot, StreamerProfileSettings profileSettings, string chatMessage)
             : base(logger, speechComputer, Enums.TwitchStateToValidate.ChatbotAndApi, liveAuthorizationInfo, twitchSensitiveSettings, twitchApi, chatbot)
         {
             this.ProfileSettings = profileSettings;
             this.ChatMessage = chatMessage;
         }
 
-        protected override Task PerformCommandAsync()
+        protected override Task PerformCommandAsync(CancellationToken abortToken)
         {
             //TODO: Consider replacing the "flies by {ShoutoutTarget}" with a nickname, if one is set later!
+
+            //Last chance to stop - an abort after this point cannot unsend it.
+            abortToken.ThrowIfCancellationRequested();
 
             chatbot.SendMessage(channel: twitchSensitiveSettings.TwitchChatbotChannelName,
                 message: $"{this.ChatMessage}");

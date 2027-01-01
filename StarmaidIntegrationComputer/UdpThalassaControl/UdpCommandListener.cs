@@ -20,7 +20,7 @@ namespace StarmaidIntegrationComputer.UdpThalassaControl
         public int? RunningPortNumber { get; private set; } = null;
 
         private readonly UdpCommandSettings settings;
-        private readonly SpeechComputer speechComputer;
+        private readonly ISpeechComputer speechComputer;
         private readonly RemoteThalassaControlInterpreter remoteThalassaControlInterpreter;
         private readonly ILogger<UdpCommandListener> logger;
 
@@ -32,7 +32,7 @@ namespace StarmaidIntegrationComputer.UdpThalassaControl
 
         private List<IDisposable> disposables { get; } = new List<IDisposable>();
 
-        public UdpCommandListener(UdpCommandSettings settings, ILoggerFactory loggerFactory, SpeechComputer speechComputer, RemoteThalassaControlInterpreter remoteThalassaControlInterpreter)
+        public UdpCommandListener(UdpCommandSettings settings, ILoggerFactory loggerFactory, ISpeechComputer speechComputer, RemoteThalassaControlInterpreter remoteThalassaControlInterpreter)
         {
             this.settings = settings;
             this.speechComputer = speechComputer;
@@ -112,14 +112,30 @@ namespace StarmaidIntegrationComputer.UdpThalassaControl
 
         private EndPoint StartListening(byte[] buffer)
         {
-            socket.BeginReceiveFrom(buffer, 0, buffer.Length, SocketFlags.None, ref remoteEndPoint, OnDataReceived_InterpretCommand, buffer);
-            logger.LogInformation($"Starting to listen on UDP {RunningPortNumber?.ToString()}");
+            try
+            {
+                socket.BeginReceiveFrom(buffer, 0, buffer.Length, SocketFlags.None, ref remoteEndPoint, OnDataReceived_InterpretCommand, buffer);
+                logger.LogInformation($"Starting to listen on UDP {RunningPortNumber?.ToString()}");
+            }
+            catch (ObjectDisposedException)
+            {
+                //Shutdown raced us between the isRunning check and here. Expected during exit.
+                logger.LogInformation("UDP listener socket was closed; no longer listening.");
+            }
+
             return remoteEndPoint;
         }
 
 
         private void OnDataReceived_InterpretCommand(IAsyncResult result)
         {
+            if (!isRunning)
+            {
+                //Disposing the socket completes any pending receive, which lands here. There is
+                //no command to read and nothing to listen for any more.
+                return;
+            }
+
             byte[]? buffer = result.AsyncState as byte[];
             if (buffer == null || buffer.Length == 0)
             {
@@ -147,6 +163,10 @@ namespace StarmaidIntegrationComputer.UdpThalassaControl
 
         public void Dispose()
         {
+            //Cleared before the socket is disposed, so a receive callback that is already in
+            //flight knows not to re-arm against a socket that is about to go away.
+            isRunning = false;
+
             foreach (IDisposable disposable in disposables)
             {
                 disposable.Dispose();

@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 using Microsoft.Extensions.Logging;
@@ -15,13 +16,13 @@ namespace StarmaidIntegrationComputer.Commands.Twitch
         public AudienceRegistry AudienceRegistry { get; }
         private readonly PronounLookupService pronounLookupService;
 
-        public SayRaiderListCommand(ILogger<CommandBase> logger, SpeechComputer speechComputer, AudienceRegistry audienceRegistry, PronounLookupService pronounLookupService) : base(logger, speechComputer)
+        public SayRaiderListCommand(ILogger<CommandBase> logger, ISpeechComputer speechComputer, AudienceRegistry audienceRegistry, PronounLookupService pronounLookupService) : base(logger, speechComputer)
         {
             AudienceRegistry = audienceRegistry;
             this.pronounLookupService = pronounLookupService;
         }
 
-        protected override async Task PerformCommandAsync()
+        protected override async Task PerformCommandAsync(CancellationToken abortToken)
         {
             if (!AudienceRegistry.Raiders.Any())
             {
@@ -47,6 +48,9 @@ namespace StarmaidIntegrationComputer.Commands.Twitch
             }
 
             string sIfPlural = AudienceRegistry.Raiders.Count != 1 ? "s" : "";
+
+            //Last chance to stop - an abort after this point cannot unsay it.
+            abortToken.ThrowIfCancellationRequested();
             speechComputer.Speak($"{AudienceRegistry.Raiders.Count} raider{sIfPlural}: {allRaiders}");
         }
     }

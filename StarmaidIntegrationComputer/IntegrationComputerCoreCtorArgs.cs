@@ -21,13 +21,13 @@ namespace StarmaidIntegrationComputer
         public StreamerProfileSettings StreamerProfileSettings { get; }
         public TwitchAuthorizationUserTokenFlowHelper AuthorizationHelper { get; }
         public TwitchAPI TwitchConnection { get; }
-        public SpeechComputer SpeechComputer { get; }
+        public ISpeechComputer SpeechComputer { get; }
         public AudienceRegistry AudienceRegistry { get; }
         public LiveAuthorizationInfo LiveTwitchAuthorizationInfo { get; }
         public UdpCommandSettings UdpCommandSettings { get; }
         public UdpCommandListener UdpCommandListener { get; }
 
-        public IntegrationComputerCoreCtorArgs(ILoggerFactory loggerFactory, TwitchSensitiveSettings twitchSensitiveSettings, TwitchSettings twitchSettings, ThalassaSettings thalassaSettings, StreamerProfileSettings streamerProfileSettings, TwitchAuthorizationUserTokenFlowHelper authorizationHelper, TwitchAPI twitchConnection, SpeechComputer speechComputer, AudienceRegistry audienceRegistry, LiveAuthorizationInfo liveTwitchAuthorizationInfo, UdpCommandSettings udpCommandSettings, UdpCommandListener udpCommandListener)
+        public IntegrationComputerCoreCtorArgs(ILoggerFactory loggerFactory, TwitchSensitiveSettings twitchSensitiveSettings, TwitchSettings twitchSettings, ThalassaSettings thalassaSettings, StreamerProfileSettings streamerProfileSettings, TwitchAuthorizationUserTokenFlowHelper authorizationHelper, TwitchAPI twitchConnection, ISpeechComputer speechComputer, AudienceRegistry audienceRegistry, LiveAuthorizationInfo liveTwitchAuthorizationInfo, UdpCommandSettings udpCommandSettings, UdpCommandListener udpCommandListener)
         {
             LoggerFactory = loggerFactory;
             TwitchSensitiveSettings = twitchSensitiveSettings;

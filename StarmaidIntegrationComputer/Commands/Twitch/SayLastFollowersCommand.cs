@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 using Microsoft.Extensions.Logging;
@@ -21,14 +22,14 @@ namespace StarmaidIntegrationComputer.Commands.Twitch
         private readonly PronounLookupService pronounLookupService;
         List<string> followers { get; } = new List<string>();
 
-        public SayLastFollwersCommand(ILogger<CommandBase> logger, SpeechComputer speechComputer, TwitchSensitiveSettings twitchSensitiveSettings, LiveAuthorizationInfo liveAuthorizationInfo, TwitchAPI twitchApi, PronounLookupService pronounLookupService, int count)
+        public SayLastFollwersCommand(ILogger<CommandBase> logger, ISpeechComputer speechComputer, TwitchSensitiveSettings twitchSensitiveSettings, LiveAuthorizationInfo liveAuthorizationInfo, TwitchAPI twitchApi, PronounLookupService pronounLookupService, int count)
             : base(logger, speechComputer, Enums.TwitchStateToValidate.Api, liveAuthorizationInfo, twitchSensitiveSettings, twitchApi)
         {
             this.count = count;
             this.pronounLookupService = pronounLookupService;
         }
 
-        protected override async Task PerformCommandAsync()
+        protected override async Task PerformCommandAsync(CancellationToken abortToken)
         {
             try
             {
@@ -52,6 +53,9 @@ namespace StarmaidIntegrationComputer.Commands.Twitch
                 }
 
                 string output = $"The following {followers.Count} most recent followers are: {followerNames}";
+
+                //Last chance to stop - an abort after this point cannot unsay it.
+                abortToken.ThrowIfCancellationRequested();
 
                 speechComputer.Speak(output);
                 CompletedText = $"{this.GetType().Name} completed - {output}";

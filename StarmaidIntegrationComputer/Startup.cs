@@ -122,8 +122,8 @@ namespace StarmaidIntegrationComputer
             services.AddScoped(_ => scopes);
             services.AddScoped<ChatComputer>();
             services.AddScoped<ChatWindowFactory>();
-            services.AddScoped<SpeechComputer>();
-            services.AddScoped<VoiceToTextManager>();
+            services.AddSingleton<ISpeechComputer, SpeechComputer>();
+            services.AddSingleton<IVoiceToTextManager, VoiceToTextManager>();
             services.AddSingleton<TranscriptionSender>();
             services.AddSingleton<VoiceListener>();
             services.AddHttpClient();
@@ -135,6 +135,8 @@ namespace StarmaidIntegrationComputer
             services.AddSingleton<RemoteThalassaControlInterpreter>();
             services.AddSingleton<IUiThreadDispatchInvoker, UiThreadDispatchInvoker>();
             services.AddSingleton<IOpenAiTtsDispatcher, OpenAiTtsDispatcher>();
+            services.AddSingleton<ISpeechAudioGenerator, OpenAiSpeechAudioGenerator>();
+            services.AddSingleton<ISpeechAudioPlayer, DirectSoundSpeechAudioPlayer>();
             services.AddSingleton<IWakeWordProcessorFactory, WakeWordProcessorFactory>();
             services.AddSingleton<AssetDownloader>();
             services.AddSingleton(new TwitchClient());

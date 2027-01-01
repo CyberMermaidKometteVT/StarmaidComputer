@@ -1,4 +1,5 @@
-﻿using System.Threading.Tasks;
+﻿using System.Threading;
+using System.Threading.Tasks;
 
 using Microsoft.Extensions.Logging;
 
@@ -9,12 +10,12 @@ namespace StarmaidIntegrationComputer.Commands
     internal class FailedCommand : CommandBase
     {
         private readonly string commandFailedDescription;
-        public FailedCommand(ILogger<CommandBase> logger, SpeechComputer speechComputer, string commandFailedDescription ) : base(logger, speechComputer)
+        public FailedCommand(ILogger<CommandBase> logger, ISpeechComputer speechComputer, string commandFailedDescription ) : base(logger, speechComputer)
         {
             this.commandFailedDescription = commandFailedDescription;
         }
 
-        protected override Task PerformCommandAsync()
+        protected override Task PerformCommandAsync(CancellationToken abortToken)
         {
             throw new CommandFailedException(commandFailedDescription);
         }

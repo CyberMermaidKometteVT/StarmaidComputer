@@ -12,6 +12,8 @@ using Serilog.Events;
 
 using StarmaidIntegrationComputer.Chat;
 using StarmaidIntegrationComputer.Commands;
+using StarmaidIntegrationComputer.Commands.CommandHelpers;
+using StarmaidIntegrationComputer.Commands.Enums;
 using StarmaidIntegrationComputer.Common.Settings;
 using StarmaidIntegrationComputer.Logging;
 using StarmaidIntegrationComputer.Thalassa;
@@ -29,7 +31,7 @@ namespace StarmaidIntegrationComputer
         private readonly ChatWindowFactory chatWindowFactory;
         private readonly ThalassaCore thalassaCore;
         private readonly StreamerProfileSettings streamerProfileSettings;
-        private readonly SpeechComputer speechComputer;
+        private readonly ISpeechComputer speechComputer;
         private readonly WindowLogSinkController windowLogSinkController;
         LoggerConfiguration loggerConfiguration;
 
@@ -39,7 +41,7 @@ namespace StarmaidIntegrationComputer
         ScrollViewer outputScrollViewer;
 
 
-        public IntegrationComputerMainWindow(ILoggerFactory loggerFactory, IntegrationComputerCore core, LoggerConfiguration loggerConfiguration, ChatWindowFactory chatWindowFactory, ThalassaCore thalassaCore, StreamerProfileSettings streamerProfileSettings, SpeechComputer speechComputer, WindowLogSinkController windowLogSinkController)
+        public IntegrationComputerMainWindow(ILoggerFactory loggerFactory, IntegrationComputerCore core, LoggerConfiguration loggerConfiguration, ChatWindowFactory chatWindowFactory, ThalassaCore thalassaCore, StreamerProfileSettings streamerProfileSettings, ISpeechComputer speechComputer, WindowLogSinkController windowLogSinkController)
         {
             this.loggerFactory = loggerFactory;
             this.core = core;
@@ -192,22 +194,28 @@ namespace StarmaidIntegrationComputer
 
         private void AbortAllExecutingCommands()
         {
-            CommandBase[] removalQueue = new CommandBase[core.ExecutingCommands.Count()];
-            core.ExecutingCommands.CopyTo(removalQueue);
+            //This can arrive on the wake word processor's audio thread, the UDP listener's thread, or
+            //the UI thread, so the command list hands back a snapshot rather than being walked live.
+            CommandBase[] commandsToAbort = core.GetExecutingCommandsSnapshot();
 
-            foreach (CommandBase command in removalQueue)
+            int stoppedCount = 0;
+            int alreadyRunningCount = 0;
+
+            foreach (CommandBase command in commandsToAbort)
             {
-                command.Abort();
+                switch (command.Abort())
+                {
+                    case CommandAbortResult.AbortedBeforeExecution:
+                        stoppedCount++;
+                        break;
+
+                    case CommandAbortResult.CancellationRequestedWhileExecuting:
+                        alreadyRunningCount++;
+                        break;
+                }
             }
 
-            if (removalQueue.Length > 0)
-            {
-                speechComputer.Speak($"Aborted {removalQueue.Length} commands.");
-            }
-            else
-            {
-                speechComputer.Speak($"No commands to abort.");
-            }
+            speechComputer.Speak(AbortOutcomeDescriber.Describe(stoppedCount, alreadyRunningCount));
         }
 
         private void OnSpeechInterpreted(string interpretedSpeech)

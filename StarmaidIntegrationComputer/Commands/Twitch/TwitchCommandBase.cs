@@ -22,7 +22,7 @@ namespace StarmaidIntegrationComputer.Commands.Twitch
         protected readonly LiveAuthorizationInfo liveAuthorizationInfo;
         protected readonly TwitchSensitiveSettings twitchSensitiveSettings;
         public TwitchStateToValidate stateToValidate;
-        protected TwitchCommandBase(ILogger<CommandBase> logger, SpeechComputer speechComputer, TwitchStateToValidate stateToValidate, LiveAuthorizationInfo liveAuthorizationInfo, TwitchSensitiveSettings twitchSensitiveSettings, TwitchAPI? twitchApi = null, TwitchClient? chatbot = null) : base(logger, speechComputer)
+        protected TwitchCommandBase(ILogger<CommandBase> logger, ISpeechComputer speechComputer, TwitchStateToValidate stateToValidate, LiveAuthorizationInfo liveAuthorizationInfo, TwitchSensitiveSettings twitchSensitiveSettings, TwitchAPI? twitchApi = null, TwitchClient? chatbot = null) : base(logger, speechComputer)
         {
             this.stateToValidate = stateToValidate;
             this.twitchApi = twitchApi;

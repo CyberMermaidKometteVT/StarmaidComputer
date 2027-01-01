@@ -10,7 +10,7 @@ using StarmaidIntegrationComputer.Thalassa.Settings;
 
 namespace StarmaidIntegrationComputer.Thalassa.SpeechSynthesis
 {
-    public class SpeechComputer
+    public class SpeechComputer : ISpeechComputer
     {
         private readonly ILogger<SpeechComputer> logger;
         private readonly ThalassaSettings thalassaSettings;
@@ -28,8 +28,8 @@ namespace StarmaidIntegrationComputer.Thalassa.SpeechSynthesis
 
         public bool IsSpeaking { get { return speechSynthesizer.State == SynthesizerState.Speaking || runningOpenAiSpeechThreads != 0; } }
 
-        public List<Action> SpeechStartingHandlers { get; } = new List<Action>();
-        public List<Action> SpeechCompletedHandlers { get; } = new List<Action>();
+        public event Action? SpeechStarting;
+        public event Action? SpeechCompleted;
 
 
         public SpeechComputer(ILogger<SpeechComputer> logger, ThalassaSettings thalassaSettings, SpeechReplacements speechReplacements, IOpenAiTtsDispatcher dispatcher)
@@ -45,18 +45,28 @@ namespace StarmaidIntegrationComputer.Thalassa.SpeechSynthesis
             speechSynthesizer.SpeakStarted += SpeechSynthesizer_SpeakStarted;
             speechSynthesizer.SpeakCompleted += SpeechSynthesizer_SpeakCompleted;
 
-            dispatcher.DoneSpeaking = SpeechCompletedHandlers.Invoke;
+            dispatcher.DoneSpeaking = RaiseSpeechCompleted;
 
         }
 
         private void SpeechSynthesizer_SpeakCompleted(object? sender, SpeakCompletedEventArgs e)
         {
-            SpeechCompletedHandlers.Invoke();
+            RaiseSpeechCompleted();
+        }
+
+        private void RaiseSpeechStarting()
+        {
+            SpeechStarting?.Invoke();
+        }
+
+        private void RaiseSpeechCompleted()
+        {
+            SpeechCompleted?.Invoke();
         }
 
         private void SpeechSynthesizer_SpeakStarted(object? sender, SpeakStartedEventArgs e)
         {
-            SpeechStartingHandlers.Invoke();
+            RaiseSpeechStarting();
         }
 
         public void Speak(string text)
@@ -67,7 +77,7 @@ namespace StarmaidIntegrationComputer.Thalassa.SpeechSynthesis
 
             if (thalassaSettings.UseOpenAiTts)
             {
-                SpeechStartingHandlers.Invoke();
+                RaiseSpeechStarting();
                 openAiTtsDispatcher.Speak(text);
             }
             else

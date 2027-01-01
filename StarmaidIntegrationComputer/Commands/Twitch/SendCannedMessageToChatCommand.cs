@@ -1,4 +1,5 @@
-﻿using System.Threading.Tasks;
+﻿using System.Threading;
+using System.Threading.Tasks;
 
 using Microsoft.Extensions.Logging;
 
@@ -16,12 +17,15 @@ namespace StarmaidIntegrationComputer.Commands.Twitch
     {
         private readonly ThalassaSettings thalassaSettings;
 
-        public SendCannedMessageToChatCommand(ILogger<CommandBase> logger, ThalassaSettings thalassaSettings, TwitchSensitiveSettings twitchSensitiveSettings, SpeechComputer speechComputer, TwitchStateToValidate stateToValidate, LiveAuthorizationInfo liveAuthorizationInfo, TwitchClient chatbot) : base(logger, speechComputer, stateToValidate, liveAuthorizationInfo, twitchSensitiveSettings, chatbot: chatbot)
+        public SendCannedMessageToChatCommand(ILogger<CommandBase> logger, ThalassaSettings thalassaSettings, TwitchSensitiveSettings twitchSensitiveSettings, ISpeechComputer speechComputer, TwitchStateToValidate stateToValidate, LiveAuthorizationInfo liveAuthorizationInfo, TwitchClient chatbot) : base(logger, speechComputer, stateToValidate, liveAuthorizationInfo, twitchSensitiveSettings, chatbot: chatbot)
         {
             this.thalassaSettings = thalassaSettings;
         }
-        protected override Task PerformCommandAsync()
+        protected override Task PerformCommandAsync(CancellationToken abortToken)
         {
+            //Last chance to stop - an abort after this point cannot unsend it.
+            abortToken.ThrowIfCancellationRequested();
+
             chatbot.SendMessage(twitchSensitiveSettings.TwitchChatbotChannelName, thalassaSettings.CannedMessageText);
             return Task.CompletedTask;
         }

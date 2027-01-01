@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 using StarmaidIntegrationComputer.Common.DataStructures.Audience;
 using StarmaidIntegrationComputer.Common.Settings;
@@ -12,11 +13,11 @@ namespace StarmaidIntegrationComputer.Thalassa
 {
     public class ThalassaCore : IDisposable
     {
-        private readonly VoiceToTextManager voiceToTextManager;
+        private readonly IVoiceToTextManager voiceToTextManager;
         private readonly ThalassaSettings settings;
         private readonly AudienceRegistry audienceRegistry;
         private readonly StreamerProfileSettings streamerProfileSettings;
-        private readonly SpeechComputer speechComputer;
+        private readonly ISpeechComputer speechComputer;
 
         private readonly WakeWordProcessorBase wakeWordProcessor;
 
@@ -36,7 +37,12 @@ namespace StarmaidIntegrationComputer.Thalassa
         public Action<string>? SpeechInterpreted { get; set; }
         public Action? AbortCommandIssued { get; set; }
 
-        private ILogger<ThalassaCore>? Logger { get; set; }
+        /// <summary>
+        /// Never null. It starts as a no-op logger because the logger factory is assigned after
+        /// construction, and several paths here - an abort arriving over UDP during startup, for
+        /// one - can run before that assignment happens.
+        /// </summary>
+        private ILogger<ThalassaCore> Logger { get; set; } = NullLogger<ThalassaCore>.Instance;
 
         private ILoggerFactory? loggerFactory;
         public ILoggerFactory? LoggerFactory
@@ -45,7 +51,7 @@ namespace StarmaidIntegrationComputer.Thalassa
             set
             {
                 loggerFactory = value;
-                Logger = loggerFactory?.CreateLogger<ThalassaCore>();
+                Logger = loggerFactory?.CreateLogger<ThalassaCore>() ?? NullLogger<ThalassaCore>.Instance;
             }
         }
 
@@ -53,7 +59,7 @@ namespace StarmaidIntegrationComputer.Thalassa
         public List<Action> StoppingListeningHandlers { get; } = new List<Action>();
         public List<Action> IsListeningChangedHandlers { get; } = new List<Action>();
 
-        public ThalassaCore(VoiceToTextManager voiceToTextManager, ThalassaSettings settings, AudienceRegistry audienceRegistry, IWakeWordProcessorFactory wakeWordProcessorFactory, StreamerProfileSettings streamerProfileSettings, SpeechComputer speechComputer)
+        public ThalassaCore(IVoiceToTextManager voiceToTextManager, ThalassaSettings settings, AudienceRegistry audienceRegistry, IWakeWordProcessorFactory wakeWordProcessorFactory, StreamerProfileSettings streamerProfileSettings, ISpeechComputer speechComputer)
         {
             this.voiceToTextManager = voiceToTextManager;
             this.settings = settings;
@@ -80,18 +86,33 @@ namespace StarmaidIntegrationComputer.Thalassa
 
         private void AbortCommandHeard()
         {
+            //Phrased differently from the wake word processor's own detection message, which reads
+            //"Abort command phrase identified!" - having both log the same line made a single abort
+            //look like it had fired twice.
+            Logger.LogInformation("Abort phrase heard; aborting commands and leaving listening running.");
 
-            if (AbortCommandIssued != null)
+            //Deliberately does not cancel listening. Aborting a command and telling Thalassa to stop
+            //listening are separate intents with separate phrases - CancelListeningPhrases covers the
+            //latter - and saying "belay that" should not also deafen her mid-conversation.
+            AbortCommand();
+        }
+
+        /// <summary>
+        /// Fires the abort behavior, if anything has wired it up. Shared by the wake word and the
+        /// remote control paths so both degrade the same way when nothing is listening, rather than
+        /// one of them throwing.
+        /// </summary>
+        public void AbortCommand()
+        {
+            if (AbortCommandIssued == null)
             {
-                Logger.LogInformation($"Abort command phrase identified! Aborting command!");
-                AbortCommandIssued();
-            }
-            else
-            {
-                Logger.LogInformation($"Abort command phrase identified, but its behavior has not been wired up!");
+                Logger.LogWarning("Abort requested, but its behavior has not been wired up!");
+
+                return;
             }
 
-            CancelCurrentListening();
+            Logger.LogInformation("Aborting commands!");
+            AbortCommandIssued();
         }
 
         public void Dispose()

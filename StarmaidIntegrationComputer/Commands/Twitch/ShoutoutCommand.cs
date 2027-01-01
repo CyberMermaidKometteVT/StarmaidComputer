@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 using Microsoft.Extensions.Logging;
@@ -26,7 +27,7 @@ namespace StarmaidIntegrationComputer.Commands.Twitch
         public string ShoutoutTarget { get; }
         private readonly PronounLookupService pronounLookupService;
 
-        public ShoutoutCommand(ILogger<CommandBase> logger, SpeechComputer speechComputer, TwitchSensitiveSettings twitchSensitiveSettings, LiveAuthorizationInfo liveAuthorizationInfo, TwitchAPI twitchApi, TwitchClient chatbot, AudienceRegistry audienceRegistry, PronounLookupService pronounLookupService, string target)
+        public ShoutoutCommand(ILogger<CommandBase> logger, ISpeechComputer speechComputer, TwitchSensitiveSettings twitchSensitiveSettings, LiveAuthorizationInfo liveAuthorizationInfo, TwitchAPI twitchApi, TwitchClient chatbot, AudienceRegistry audienceRegistry, PronounLookupService pronounLookupService, string target)
             : base(logger, speechComputer, Enums.TwitchStateToValidate.ChatbotAndApi, liveAuthorizationInfo, twitchSensitiveSettings, twitchApi, chatbot)
         {
             this.AudienceRegistry = audienceRegistry;
@@ -34,7 +35,7 @@ namespace StarmaidIntegrationComputer.Commands.Twitch
             this.ShoutoutTarget = target;
         }
 
-        protected override async Task PerformCommandAsync()
+        protected override async Task PerformCommandAsync(CancellationToken abortToken)
         {
             //TODO: Consider replacing the "flies by {ShoutoutTarget}" with a nickname, if one is set later!
 
@@ -65,6 +66,9 @@ namespace StarmaidIntegrationComputer.Commands.Twitch
 
 
             (string subjectPronoun, string wasWere) = await pronounLookupService.GetSubjectPronounWithPastTenseVerbFallbackToThey(ShoutoutTarget);
+
+            //Last chance to stop - an abort after this point cannot unsend it.
+            abortToken.ThrowIfCancellationRequested();
 
             chatbot.SendMessage(twitchSensitiveSettings.TwitchChatbotChannelName, $"Everyone check it out as the Starmaid flies by @{ShoutoutTarget}, at https://twitch.tv/{ShoutoutTarget} where {subjectPronoun} {wasWere} last {state.LastCategoryName}. \"{state.LastTitle}\"{state.InterestingTagCommentary} (Currently {(!state.IsLive ? "not " : "")}live.)");
 

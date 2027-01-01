@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 using Microsoft.Extensions.Logging;
@@ -20,7 +21,7 @@ namespace StarmaidIntegrationComputer.Commands.Twitch
         private readonly int durationInSeconds;
         private string? timeoutReason;
 
-        public TimeoutCommand(ILogger<CommandBase> logger, SpeechComputer speechComputer, TwitchSensitiveSettings twitchSensitiveSettings, LiveAuthorizationInfo liveAuthorizationInfo, TwitchAPI twitchApi, string target, int durationInSeconds, string? timeoutReason = null) : base(logger, speechComputer, Enums.TwitchStateToValidate.Api, liveAuthorizationInfo, twitchSensitiveSettings, twitchApi)
+        public TimeoutCommand(ILogger<CommandBase> logger, ISpeechComputer speechComputer, TwitchSensitiveSettings twitchSensitiveSettings, LiveAuthorizationInfo liveAuthorizationInfo, TwitchAPI twitchApi, string target, int durationInSeconds, string? timeoutReason = null) : base(logger, speechComputer, Enums.TwitchStateToValidate.Api, liveAuthorizationInfo, twitchSensitiveSettings, twitchApi)
         {
             this.timeoutTarget = target;
             this.durationInSeconds = durationInSeconds;
@@ -28,7 +29,7 @@ namespace StarmaidIntegrationComputer.Commands.Twitch
         }
 
 
-        protected override async Task PerformCommandAsync()
+        protected override async Task PerformCommandAsync(CancellationToken abortToken)
         {
             if (String.IsNullOrWhiteSpace(timeoutReason))
             {
@@ -42,6 +43,9 @@ namespace StarmaidIntegrationComputer.Commands.Twitch
                 speechComputer.Speak($"Unable to time out {timeoutTarget ?? "<no user specified>"}, user not found!");
                 return;
             }
+
+            //Last chance to stop - the ban call below cannot be taken back.
+            abortToken.ThrowIfCancellationRequested();
 
             var request = new BanUserRequest { Duration = durationInSeconds, Reason = timeoutReason, UserId = userId };
             var response = await twitchApi.Helix.Moderation.BanUserAsync(liveAuthorizationInfo.StreamerBroadcasterId, liveAuthorizationInfo.ThalassaUserId, request, liveAuthorizationInfo.AccessToken.Token);
