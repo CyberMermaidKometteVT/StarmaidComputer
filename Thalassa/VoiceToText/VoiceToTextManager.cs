@@ -2,7 +2,7 @@
 
 namespace StarmaidIntegrationComputer.Thalassa.VoiceToText
 {
-    public class VoiceToTextManager
+    public class VoiceToTextManager : IVoiceToTextManager
     {
         private readonly TranscriptionSender transcriptionSender;
         private readonly VoiceListener voiceListener;

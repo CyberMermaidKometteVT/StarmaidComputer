@@ -12,9 +12,9 @@ namespace StarmaidIntegrationComputer.UdpThalassaControl
         private readonly ILogger<RemoteThalassaControlInterpreter> logger;
         private readonly string aiName;
         private readonly ThalassaCore thalassaCore;
-        private readonly SpeechComputer speechComputer;
+        private readonly ISpeechComputer speechComputer;
 
-        public RemoteThalassaControlInterpreter(ILoggerFactory loggerFactory, StreamerProfileSettings streamerProfileSettings, ThalassaCore thalassaCore, SpeechComputer speechComputer)
+        public RemoteThalassaControlInterpreter(ILoggerFactory loggerFactory, StreamerProfileSettings streamerProfileSettings, ThalassaCore thalassaCore, ISpeechComputer speechComputer)
         {
             this.logger = loggerFactory.CreateLogger<RemoteThalassaControlInterpreter>();
             this.aiName = streamerProfileSettings?.AiName ?? "Your AI";
@@ -44,7 +44,7 @@ namespace StarmaidIntegrationComputer.UdpThalassaControl
 
                 case ThalassaControlCommands.ABORT_COMMAND:
                     logger.LogInformation($"'Abort Command' command received! Aborting!");
-                    thalassaCore.AbortCommandIssued();
+                    thalassaCore.AbortCommand();
                     break;
 
                 case ThalassaControlCommands.SHUT_UP:

@@ -17,13 +17,13 @@ namespace StarmaidIntegrationComputer.Chat
         private readonly ILogger<ChatComputer> logger;
         private readonly SoundEffectPlayer soundEffectPlayer;
         private readonly ThalassaCore thalassaCore;
-        private readonly SpeechComputer speechComputer;
+        private readonly ISpeechComputer speechComputer;
         private readonly VoiceListener voiceListener;
         private readonly OpenAISensitiveSettings openAISensitiveSettings;
         private readonly StreamerProfileSettings streamerProfileSettings;
         private readonly ThalassaToolBuilder thalassaFunctionBuilder;
 
-        public ChatWindowFactory(AudienceRegistry audienceRegistry, ILogger<ChatComputer> logger, OpenAISettings openAISettings, SoundEffectPlayer soundEffectPlayer, ThalassaCore thalassaCore, SpeechComputer speechComputer, VoiceListener voiceListener, OpenAISensitiveSettings openAISensitiveSettings, StreamerProfileSettings streamerProfileSettings, ThalassaToolBuilder thalassaFunctionBuilder)
+        public ChatWindowFactory(AudienceRegistry audienceRegistry, ILogger<ChatComputer> logger, OpenAISettings openAISettings, SoundEffectPlayer soundEffectPlayer, ThalassaCore thalassaCore, ISpeechComputer speechComputer, VoiceListener voiceListener, OpenAISensitiveSettings openAISensitiveSettings, StreamerProfileSettings streamerProfileSettings, ThalassaToolBuilder thalassaFunctionBuilder)
         {
             this.audienceRegistry = audienceRegistry;
             this.logger = logger;

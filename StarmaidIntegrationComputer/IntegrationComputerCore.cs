@@ -53,7 +53,7 @@ namespace StarmaidIntegrationComputer
         public readonly ILogger<IntegrationComputerCore> logger;
         private readonly ILogger<TwitchPubSub> pubSubLogger;
         private readonly ILogger<TwitchClient> chatbotLogger;
-        private readonly SpeechComputer speechComputer;
+        private readonly ISpeechComputer speechComputer;
         private readonly CommandFactory commandFactory;
 
         private readonly AudienceRegistry audienceRegistry;
@@ -86,10 +86,25 @@ namespace StarmaidIntegrationComputer
 
         public Action UpdateIsRunningVisuals { get; set; }
 
-        public List<CommandBase> ExecutingCommands { get; } = new List<CommandBase> { };
+        private readonly List<CommandBase> executingCommands = new List<CommandBase> { };
+        private readonly object executingCommandsLocker = new object();
+
         public Action<string> OutputToStreamer { get; set; }
 
-        public IntegrationComputerCore(ILoggerFactory loggerFactory, TwitchSensitiveSettings twitchSensitiveSettings, TwitchSettings twitchSettings, TwitchAuthorizationUserTokenFlowHelper authorizationHelper, TwitchAPI twitchConnection, SpeechComputer speechComputer, AudienceRegistry audienceRegistry, LiveAuthorizationInfo liveTwitchAuthorizationInfo, UdpCommandSettings udpSettings, UdpCommandListener udpListener, PronounLookupService pronounLookupService, TwitchClient chatbot, CommandFactory commandFactory)
+        /// <summary>
+        /// A point-in-time copy of the commands that are queued or running. This hands back a copy
+        /// rather than the live list, because commands remove themselves from it on whichever thread
+        /// they happened to finish on, and an abort can arrive on any of several others.
+        /// </summary>
+        public CommandBase[] GetExecutingCommandsSnapshot()
+        {
+            lock (executingCommandsLocker)
+            {
+                return executingCommands.ToArray();
+            }
+        }
+
+        public IntegrationComputerCore(ILoggerFactory loggerFactory, TwitchSensitiveSettings twitchSensitiveSettings, TwitchSettings twitchSettings, TwitchAuthorizationUserTokenFlowHelper authorizationHelper, TwitchAPI twitchConnection, ISpeechComputer speechComputer, AudienceRegistry audienceRegistry, LiveAuthorizationInfo liveTwitchAuthorizationInfo, UdpCommandSettings udpSettings, UdpCommandListener udpListener, PronounLookupService pronounLookupService, TwitchClient chatbot, CommandFactory commandFactory)
         {
             this.twitchSensitiveSettings = twitchSensitiveSettings;
             this.twitchSettings = twitchSettings;
@@ -164,13 +179,17 @@ namespace StarmaidIntegrationComputer
             foreach (ThalassaCommandCallModel commandCall in thalassaCommandCalls)
             {
                 var command = commandFactory.Parse(commandCall.Name, commandCall.Arguments);
-                ExecutingCommands.Add(command);
-                OnCommandListChanged(ExecutingCommands.Count);
 
+                //Registered before the command is queued or started, so that an abort arriving in
+                //that same instant still gets cleaned up and reported.
                 command.OnCompleteActions.Add(ClearCommandFromExecutionList);
+                command.OnCompleteActions.Add(WriteToTextWindowIfThereIsSomethingToOutput);
                 command.OnAbortActions.Add(ClearCommandFromExecutionList);
                 command.OnAbortActions.Add(WriteCommandAborted);
-                command.OnCompleteActions.Add(WriteToTextWindowIfThereIsSomethingToOutput);
+                command.OnFailedActions.Add(ClearCommandFromExecutionList);
+                command.OnFailedActions.Add(WriteCommandFailed);
+
+                AddCommandToExecutionList(command);
 
                 command.Execute();
             }
@@ -178,22 +197,47 @@ namespace StarmaidIntegrationComputer
             return Task.CompletedTask;
         }
 
+        private void AddCommandToExecutionList(CommandBase command)
+        {
+            int executingCommandCount;
+
+            lock (executingCommandsLocker)
+            {
+                executingCommands.Add(command);
+                executingCommandCount = executingCommands.Count;
+            }
+
+            OnCommandListChanged?.Invoke(executingCommandCount);
+        }
+
         private void ClearCommandFromExecutionList(CommandBase command)
         {
-            ExecutingCommands.Remove(command);
-            OnCommandListChanged(ExecutingCommands.Count);
+            int executingCommandCount;
+
+            lock (executingCommandsLocker)
+            {
+                executingCommands.Remove(command);
+                executingCommandCount = executingCommands.Count;
+            }
+
+            OnCommandListChanged?.Invoke(executingCommandCount);
         }
 
         private void WriteCommandAborted(CommandBase command)
         {
-            OutputToMainWindow($"Aborted command: {command.GetType()}");
+            OutputToMainWindow?.Invoke($"Aborted command: {command.GetType()}");
+        }
+
+        private void WriteCommandFailed(CommandBase command)
+        {
+            OutputToMainWindow?.Invoke($"Failed command: {command.GetType()}");
         }
 
         private void WriteToTextWindowIfThereIsSomethingToOutput(CommandBase command)
         {
             if (!String.IsNullOrWhiteSpace(command.CompletedText))
             {
-                OutputToStreamer(command.CompletedText);
+                OutputToStreamer?.Invoke(command.CompletedText);
             }
         }
 

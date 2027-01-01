@@ -17,7 +17,7 @@ namespace StarmaidIntegrationComputer.Chat
         public OpenAISettings OpenAISettings { get; set; }
         public SoundEffectPlayer SoundEffectPlayer { get; set; }
         public ThalassaCore ThalassaCore { get; set; }
-        public SpeechComputer SpeechComputer { get; set; }
+        public ISpeechComputer SpeechComputer { get; set; }
         public VoiceListener VoiceListener { get; set; }
         public OpenAISensitiveSettings OpenAISensitiveSettings { get; set; }
         public StreamerProfileSettings StreamerProfileSettings { get; set; }

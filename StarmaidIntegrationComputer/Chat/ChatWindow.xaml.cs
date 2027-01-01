@@ -49,7 +49,7 @@ namespace StarmaidIntegrationComputer.Chat
         private readonly OpenAISettings openAISettings;
         private readonly SoundEffectPlayer soundEffectPlayer;
         private readonly ThalassaCore thalassaCore;
-        private readonly SpeechComputer speechComputer;
+        private readonly ISpeechComputer speechComputer;
         private readonly VoiceListener voiceListener;
         private readonly OpenAISensitiveSettings openAISensitiveSettings;
         private readonly StreamerProfileSettings streamerProfileSettings;
@@ -84,8 +84,10 @@ namespace StarmaidIntegrationComputer.Chat
                 }
                 else
                 {
+                    string commandNoun = executingCommandCount == 1 ? "_Command" : "_Commands";
+
                     ThalassaAbortCommandButton.IsEnabled = true;
-                    ThalassaAbortCommandButton.Content = $"Abort {executingCommandCount} _Commands)";
+                    ThalassaAbortCommandButton.Content = $"Abort {executingCommandCount} {commandNoun}";
                 }
             });
         }
@@ -136,8 +138,8 @@ namespace StarmaidIntegrationComputer.Chat
 
         private void AddButtonStateEventHandlers()
         {
-            speechComputer.SpeechStartingHandlers.Add(OnThalassaSpeechBegun);
-            speechComputer.SpeechCompletedHandlers.Add(OnThalassaSpeechOver);
+            speechComputer.SpeechStarting += OnThalassaSpeechBegun;
+            speechComputer.SpeechCompleted += OnThalassaSpeechOver;
 
             thalassaCore.StartingListeningHandlers.Add(PlayStartingListening);
             thalassaCore.StoppingListeningHandlers.Add(OnStoppingListening);

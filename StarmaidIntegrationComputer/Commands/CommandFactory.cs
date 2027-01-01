@@ -25,7 +25,7 @@ namespace StarmaidIntegrationComputer.Commands
         private readonly TwitchSensitiveSettings twitchSensitiveSettings;
         private readonly ThalassaSettings thalassaSettings;
         private readonly StreamerProfileSettings profileSettings;
-        private readonly SpeechComputer speechComputer;
+        private readonly ISpeechComputer speechComputer;
         private readonly TwitchClient chatbot;
         private readonly TwitchAPI twitchApi;
         private readonly AudienceRegistry audienceRegistry;
@@ -37,7 +37,7 @@ namespace StarmaidIntegrationComputer.Commands
 
         private const string TARGET_ARGUMENT_NAME = "target";
 
-        public CommandFactory(ILogger<CommandBase> logger, TwitchSensitiveSettings twitchSensitiveSettings, ThalassaSettings thalassaSettings, StreamerProfileSettings profileSettings, SpeechComputer speechComputer, TwitchClient chatbot, LiveAuthorizationInfo liveTwitchAuthorizationInfo, TwitchAPI twitchApi, AudienceRegistry audienceRegistry, PronounLookupService pronounLookupService)
+        public CommandFactory(ILogger<CommandBase> logger, TwitchSensitiveSettings twitchSensitiveSettings, ThalassaSettings thalassaSettings, StreamerProfileSettings profileSettings, ISpeechComputer speechComputer, TwitchClient chatbot, LiveAuthorizationInfo liveTwitchAuthorizationInfo, TwitchAPI twitchApi, AudienceRegistry audienceRegistry, PronounLookupService pronounLookupService)
         {
             this.commandLogger = logger;
             this.twitchSensitiveSettings = twitchSensitiveSettings;

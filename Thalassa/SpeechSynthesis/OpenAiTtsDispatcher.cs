@@ -1,22 +1,17 @@
 ﻿using System.Collections.Concurrent;
+using System.Threading;
 
 using Microsoft.Extensions.Logging;
 
-using OpenAI.Audio;
-
-using OpenAI;
-
 using StarmaidIntegrationComputer.Common.TasksAndExecution;
-using StarmaidIntegrationComputer.Thalassa.Settings;
-using NAudio.Wave;
 
 namespace StarmaidIntegrationComputer.Thalassa.SpeechSynthesis
 {
 
     //TODO: Should I genericize this dispatcher? Some kind of MultiProcessSingleOutput thing? That's ... maybe not the name, I dunno...
-    // Either way I should probably move the ProcessTextForSpeech() and OutputSpeech() methods to another class...but at time of development
-    // I am too tired to be arsed with moving the aborting behavior to another class. 😡
-    public class OpenAiTtsDispatcher : IOpenAiTtsDispatcher
+    // The speech generation and speaker output have moved out to ISpeechAudioGenerator and
+    // ISpeechAudioPlayer, which leaves this class as just the queueing and aborting behaviour.
+    public class OpenAiTtsDispatcher : IOpenAiTtsDispatcher, IDisposable
     {
         public bool IsSpeaking { get; private set; }
 
@@ -25,20 +20,34 @@ namespace StarmaidIntegrationComputer.Thalassa.SpeechSynthesis
         private readonly ConcurrentQueue<CancellableWorkerTask<byte[]>> processingTasks = new ConcurrentQueue<CancellableWorkerTask<byte[]>>();
 
         private readonly ILogger<OpenAiTtsDispatcher> logger;
-        private readonly OpenAISensitiveSettings openAISensitiveSettings;
-        private readonly ThalassaSettings thalassaSettings;
-        private bool aborting = false;
+        private readonly ISpeechAudioGenerator speechAudioGenerator;
+        private readonly ISpeechAudioPlayer speechAudioPlayer;
+        private readonly CancellationTokenSource dispatcherShutdown = new CancellationTokenSource();
         private object isSpeakingLocker = new object();
 
         private readonly ManualResetEventSlim taskAvailable = new ManualResetEventSlim();
 
 
-        public OpenAiTtsDispatcher(ILogger<OpenAiTtsDispatcher> logger, OpenAISensitiveSettings openAISensitiveSettings, ThalassaSettings thalassaSettings)
+        public OpenAiTtsDispatcher(ILogger<OpenAiTtsDispatcher> logger, ISpeechAudioGenerator speechAudioGenerator, ISpeechAudioPlayer speechAudioPlayer)
         {
-            Task.Run(StartListeningForSpeechEvents);
             this.logger = logger;
-            this.openAISensitiveSettings = openAISensitiveSettings;
-            this.thalassaSettings = thalassaSettings;
+            this.speechAudioGenerator = speechAudioGenerator;
+            this.speechAudioPlayer = speechAudioPlayer;
+
+            //Started last on purpose: the loop logs, so it cannot run before logger is assigned.
+            Task.Run(StartListeningForSpeechEvents);
+        }
+
+        /// <summary>
+        /// Ends the dispatch loop. Without this the loop runs for the lifetime of the process,
+        /// which is fine for the real application but leaks a task per instance under test.
+        /// </summary>
+        public void Dispose()
+        {
+            logger.LogInformation("TTS dispatcher disposing; signalling the dispatch loop to stop.");
+
+            dispatcherShutdown.Cancel();
+            taskAvailable.Set();
         }
 
         public void Speak(string textToSpeak)
@@ -47,7 +56,9 @@ namespace StarmaidIntegrationComputer.Thalassa.SpeechSynthesis
             logger.LogInformation($"Speak call received for \"{textToSpeakSummary}\" This will be enqueued soon.");
             lock (isSpeakingLocker)
             {
-                if (aborting) return;
+                //No abort check here on purpose. A Speak call that gets this far arrived after the
+                //abort cleared the queue, so it is new speech, not the speech being aborted - and
+                //dropping it is how the abort confirmation itself used to go missing.
 #pragma warning disable CS8604 // Possible null reference argument.
                 CancellableWorkerTask<byte[]>? cancellableTask = null;
                 cancellableTask = new CancellableWorkerTask<byte[]>(() => ProcessTextForSpeech(textToSpeak, cancellableTask));
@@ -64,45 +75,58 @@ namespace StarmaidIntegrationComputer.Thalassa.SpeechSynthesis
         public void Abort()
         {
             logger.LogInformation("Aborting TTS.");
+
+            Task[] abortingTasks;
+            int abortedTaskCount = 0;
+
             //Locking processingTasks?
-            aborting = true;
             lock (isSpeakingLocker)
             {
                 logger.LogInformation("Aborting TTS - in locker.");
-                int abortedTaskCount = 0;
+
                 foreach (CancellableWorkerTask<byte[]> cancelableTask in processingTasks)
                 {
                     cancelableTask.CancellationTokenSource.Cancel();
                     abortedTaskCount++;
                 }
 
-                Task[] abortingTasks = processingTasks
+                abortingTasks = processingTasks
                     .Select(cancellableWorker => cancellableWorker.Task)
                     .ToArray();
                 processingTasks.Clear();
 
-                if (abortedTaskCount > 0)
+                if (abortedTaskCount == 0)
                 {
-                    logger.LogInformation($"{abortedTaskCount} speak calls dequeued due to abort.");
-                    DoneSpeaking();
-
-                    logger.LogInformation($"Waiting for all tasks to exit...");
-
-                    Task.WhenAll(abortingTasks)
-                        .ContinueWith(task =>
-                        {
-                            logger.LogInformation("All speaking tasks have exited, clearing aborting flag ...");
-                            IsSpeaking = false;
-                            aborting = false;
-
-                            taskAvailable.Set();
-                        });
-                }
-                else
-                {
+                    //Aborting with nothing in flight - for instance hitting Shut Up while Thalassa is
+                    //already quiet - is a no-op, so there is nothing to wait for.
                     taskAvailable.Set();
+
+                    return;
                 }
+
+                DoneSpeaking();
             }
+
+            logger.LogInformation($"{abortedTaskCount} speak calls dequeued due to abort.");
+            logger.LogInformation($"Waiting for all tasks to exit...");
+
+            Task.WhenAll(abortingTasks)
+                .ContinueWith(abortedTasksCompletion =>
+                {
+                    logger.LogInformation("All speaking tasks have exited.");
+
+                    lock (isSpeakingLocker)
+                    {
+                        //Only stand down if nothing new was queued while the abort was draining -
+                        //otherwise this would report silence over the top of fresh speech.
+                        if (processingTasks.IsEmpty)
+                        {
+                            IsSpeaking = false;
+                        }
+                    }
+
+                    taskAvailable.Set();
+                });
         }
 
         private static string SummarizeTextToSpeak(string textToSpeak)
@@ -114,17 +138,36 @@ namespace StarmaidIntegrationComputer.Thalassa.SpeechSynthesis
 
         private async Task StartListeningForSpeechEvents()
         {
-            //Infinite loop to listen for the lifetime of the application
-            while (true)
+            //Loops for the lifetime of the application, or until Dispose is called
+            while (!dispatcherShutdown.IsCancellationRequested)
             {
-                //TODO: OpenAI seems to think that this is more performant than a Task.Delay()? I'm pretty sure it's not, we're gonna be looping, a lot!
-
                 taskAvailable.Wait();
 
-                if (aborting) continue;
+                //Reset right after waking, before looking at the queue. If the head turns out not
+                //to be ready yet - which happens whenever a later Speak call finishes generating
+                //first - this loop goes back to blocking instead of spinning a core until the head
+                //catches up. Resetting here rather than at the bottom is what makes that safe:
+                //anything signalled after this point is still pending when the loop comes back
+                //around, and every signal is sent after the state it is announcing.
+                taskAvailable.Reset();
+
+                if (dispatcherShutdown.IsCancellationRequested)
+                {
+                    break;
+                }
 
                 bool peekSuccessful = processingTasks.TryPeek(out CancellableWorkerTask<byte[]>? firstTask);
-                if (peekSuccessful && firstTask.IsWorkComplete && !aborting)
+                bool handledATask = false;
+
+                //An aborted task can still be sitting at the head of the queue. Drop it rather than
+                //speaking it - and rather than skipping straight back to the top of the loop, which
+                //used to spin a core because it also skipped the stand-down block at the bottom.
+                if (peekSuccessful && firstTask.CancellationTokenSource.IsCancellationRequested)
+                {
+                    processingTasks.TryDequeue(out CancellableWorkerTask<byte[]>? abortedTask);
+                    handledATask = true;
+                }
+                else if (peekSuccessful && firstTask.IsWorkComplete)
                 {
                     logger.LogInformation($"Speak call starting to speak. Presently there are {processingTasks.Count} speech processing tasks in the queue.");
                     IsSpeaking = true;
@@ -135,7 +178,7 @@ namespace StarmaidIntegrationComputer.Thalassa.SpeechSynthesis
                         try
                         {
 
-                            await OutputSpeech(firstTask.WorkOutput, firstTask.CancellationTokenSource);
+                            await speechAudioPlayer.PlayAsync(firstTask.WorkOutput, firstTask.CancellationTokenSource.Token);
                             break;
                         }
                         catch (Exception ex)
@@ -152,6 +195,7 @@ namespace StarmaidIntegrationComputer.Thalassa.SpeechSynthesis
                     logger.LogInformation($"Dequeueing task while there are {processingTasks.Count} speech processing tasks in the queue.");
 
                     processingTasks.TryDequeue(out firstTask);
+                    handledATask = true;
 
                     lock (isSpeakingLocker)
                     {
@@ -167,12 +211,22 @@ namespace StarmaidIntegrationComputer.Thalassa.SpeechSynthesis
                     if (processingTasks.IsEmpty)
                     {
                         IsSpeaking = false;
-                        aborting = false;
-                        taskAvailable.Reset();
                     }
                 }
 
+                //Something was taken off the queue and there is more behind it, so come straight
+                //back round. Needed because the reset at the top can consume the signal that
+                //belonged to the next item, which would otherwise strand a ready one at the head.
+                //This is one signal per item handled, not a spin - when the head is not ready,
+                //nothing is signalled and the loop blocks.
+                if (handledATask && !processingTasks.IsEmpty)
+                {
+                    taskAvailable.Set();
+                }
+
             }
+
+            logger.LogInformation("TTS dispatch loop exited.");
         }
 
 
@@ -186,15 +240,23 @@ namespace StarmaidIntegrationComputer.Thalassa.SpeechSynthesis
                 return;
             }
 
-            logger.LogInformation("Sending speech to OpenAI TTS.");
+            try
+            {
+                cancellableTask.WorkOutput = speechAudioGenerator.GenerateSpeech(textToSpeak);
+            }
+            catch (Exception ex)
+            {
+                //Cancelling its own token is what makes the dispatch loop drop this one. Without
+                //that it stays at the head of the queue with IsWorkComplete never set, and every
+                //later Speak call queues up behind it and is never heard.
+                logger.LogError(ex, $"Failed to generate speech for \"{SummarizeTextToSpeak(textToSpeak)}\"; dropping it so later speech still plays.");
+                cancellableTask.CancellationTokenSource.Cancel();
+                taskAvailable.Set();
 
+                return;
+            }
 
-            OpenAIClient aiClient = new OpenAIClient(openAISensitiveSettings.OpenAIBearerToken);
-            AudioClient audioClient = aiClient.GetAudioClient("tts-1");
-            System.ClientModel.ClientResult<BinaryData> speechResult = audioClient.GenerateSpeech(textToSpeak, GeneratedSpeechVoice.Nova);
-            byte[] returnValue = speechResult.Value.ToArray();
-            cancellableTask.WorkOutput = returnValue;
-            logger.LogInformation("Speech mp3 data received from OpenAI TTS. Will play when playing is available..");
+            logger.LogInformation("Speech mp3 data received. Will play when playing is available..");
 
 
             if (cancellableTask.CancellationTokenSource.Token.IsCancellationRequested)
@@ -206,49 +268,6 @@ namespace StarmaidIntegrationComputer.Thalassa.SpeechSynthesis
             //Processing is now done
             cancellableTask.IsWorkComplete = true;
             taskAvailable.Set();
-        }
-
-        private Task OutputSpeech(byte[] speechResult, CancellationTokenSource cancellationTokenSource)
-        {
-            Task result = Task.Run(async () =>
-            {
-                logger.LogInformation("Outputting speechResult to speakers.");
-                using MemoryStream memoryStream = new MemoryStream(speechResult);
-                using Mp3FileReader mp3FileReader = new Mp3FileReader(memoryStream);
-
-                DirectSoundDeviceInfo? outputDevice = DirectSoundOut.Devices.FirstOrDefault(device => device.Description.Contains(thalassaSettings.AudioDeviceName));
-                Guid outputDeviceGuid = outputDevice?.Guid ?? DirectSoundOut.DSDEVID_DefaultPlayback;
-
-                string outputDeviceLogInfo = outputDevice != null ? $"Speaking on output device {outputDevice.Description}" : "No specified output device found, speaking on the Windows default audio device.";
-                logger.LogInformation(outputDeviceLogInfo);
-
-                using DirectSoundOut directSoundOut = new DirectSoundOut(outputDeviceGuid);
-                directSoundOut.Volume = 1f;
-                directSoundOut.Init(mp3FileReader);
-
-                if (cancellationTokenSource.Token.IsCancellationRequested)
-                {
-                    logger.LogInformation("Speech abort requested; aborting speech from OpenAI TTS.");
-                    return;
-                }
-
-                directSoundOut.Play();
-
-                while (directSoundOut.PlaybackState == PlaybackState.Playing)
-                {
-                    if (cancellationTokenSource.Token.IsCancellationRequested)
-                    {
-                        logger.LogInformation("Speech abort requested; aborting speech from OpenAI TTS.");
-                        return;
-                    }
-
-                    await Task.Delay(100);
-                }
-
-                logger.LogInformation("Finished outputting speechResult to speakers.");
-            });
-
-            return result;
         }
     }
 }

@@ -42,6 +42,23 @@ namespace StarmaidIntegrationComputer
             }
         }
 
+        private void OnExit(object sender, ExitEventArgs e)
+        {
+            logger.LogInformation("Integration Computer shutting down; disposing services.");
+
+            try
+            {
+                //Disposing the provider is what gives disposable singletons - the TTS
+                //dispatcher's background loop, for one - the chance to shut down. Until this was
+                //added they were simply abandoned when the process ended.
+                serviceProvider.Dispose();
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Something threw while disposing services during shutdown.");
+            }
+        }
+
         private void Current_DispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
         {
             HandleTopLevelException(e.Exception);
@@ -58,8 +75,8 @@ namespace StarmaidIntegrationComputer
                 lastException = lastException.InnerException;
             }
 
-            var speechComputer = serviceProvider.GetService<SpeechComputer>();
-            speechComputer.SpeechCompletedHandlers.Add(() => throw ex);
+            var speechComputer = serviceProvider.GetService<ISpeechComputer>();
+            speechComputer.SpeechCompleted += () => throw ex;
             speechComputer.Speak($"The Integration Computer, which runs the AI, just crashed. It's a {ex.GetType()}, see the log for more details.");
             while (speechComputer.IsSpeaking)
             {

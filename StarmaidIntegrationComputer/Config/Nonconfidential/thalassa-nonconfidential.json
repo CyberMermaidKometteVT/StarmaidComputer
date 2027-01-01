@@ -4,7 +4,7 @@
     "CancelListeningConfidenceThreshold": 0.80,
     "AbortCommandConfidenceThreshold": 0.80,
     "UseOpenAiTts": true,
-    "AudioDeviceName": "Voicemeeter VAIO (",
+    "AudioDeviceName": "Voicemeeter VAIO3",
 
     //WakeWordSelectedInterpreter can be "Porcupine", "WindowsVoice", or "ViolaWake".
     //Porcupine and ViolaWake settings live in Config\Nonconfidential\WakeWord.
